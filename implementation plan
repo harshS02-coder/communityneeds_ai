@@ -1,0 +1,198 @@
+# Community Needs Platform — Full Feature Implementation Plan
+
+## Current State Summary
+
+The codebase is a Next.js 14 frontend + FastAPI backend with Firestore + Cloudinary. Here's what exists:
+
+| Component | Status |
+|-----------|--------|
+| OCR image upload (Cloudinary + Gemini) | ✅ Working |
+| Needs CRUD (`/api/needs`) | ⚠️ Mock in-memory only, no Firestore |
+| Volunteers CRUD (`/api/volunteers`) | ⚠️ Mock in-memory only |
+| Matching (`/api/matching`) | ⚠️ Stub / hardcoded response |
+| Predict (`/api/predict`) | ⚠️ Stub / hardcoded response |
+| Gemini urgency scoring | ⚠️ Service exists but uses wrong model name |
+| Dashboard UI | ⚠️ Calls API but gets empty data |
+| Gamification | ❌ Not implemented |
+| SOS/Disaster Mode | ❌ Not implemented |
+| Donor Impact Reports | ❌ Not implemented |
+| NGO Partner API | ❌ Not implemented |
+
+---
+
+## Feature Roadmap (Ordered by Priority)
+
+### Phase 1 — Core Foundation (Fix What's Broken)
+
+These must be fixed first as everything else depends on them.
+
+---
+
+#### 1. Fix Gemini Service — Urgency Scoring Engine
+
+**Problem:** `services/gemini.py` still uses `gemini-1.5-flash` (wrong model name for old SDK). The SDK must be upgraded.
+
+#### [MODIFY] [gemini.py](file:///d:/Solution%20Challenge/Community%20Needs/backend/services/gemini.py)
+- Update model name to `gemini-2.0-flash`
+- Add `load_dotenv()` at top
+- Fix `calculate_urgency_score` to use the actual weighted formula (recency + population + source reliability + geo concentration)
+- Fix `match_volunteer_to_needs` to return proper ranked JSON
+
+#### [MODIFY] [requirements.txt](file:///d:/Solution%20Challenge/Community%20Needs/backend/requirements.txt)
+- Keep `google-generativeai==0.3.0` but it already works with `gemini-2.0-flash` (confirmed by API key test)
+
+---
+
+#### 2. Wire Needs + Volunteers to Firestore
+
+**Problem:** `needs.py` and `volunteers.py` use in-memory dicts that reset on every restart. `firestore_service.py` already has the correct methods.
+
+#### [MODIFY] [needs.py](file:///d:/Solution%20Challenge/Community%20Needs/backend/routers/needs.py)
+- Replace in-memory `needs_db` with calls to `firestore_service`
+- Add urgency scoring via `gemini_service.calculate_urgency_score()` on create
+- Add `GET /api/needs/urgent` endpoint
+
+#### [MODIFY] [volunteers.py](file:///d:/Solution%20Challenge/Community%20Needs/backend/routers/volunteers.py)
+- Replace in-memory `volunteers_db` with calls to `firestore_service`
+
+---
+
+### Phase 2 — Differentiator Features
+
+---
+
+#### 3. 🎯 AI Urgency Scoring Engine (Real Implementation)
+
+Every need gets a 1–100 score computed from:
+- **Recency (40%)** — how recently the need was reported
+- **Population affected (30%)** — raw count of people
+- **Data source reliability (20%)** — OCR/SMS = 0.6, digital form = 0.9, NGO database = 1.0
+- **Geographic concentration (10%)** — density of co-located needs
+
+#### [MODIFY] [gemini.py](file:///d:/Solution%20Challenge/Community%20Needs/backend/services/gemini.py)
+- Implement full weighted scoring with Gemini as a fallback verifier
+- Add `recency_weight`, `source_reliability_map`, geographic scoring
+
+---
+
+#### 4. 🧠 Predictive Intelligence — Need Surge Forecasting
+
+Uses Gemini to analyze historical Firestore data + seasonal patterns + current trends.
+
+#### [MODIFY] [predict.py](file:///d:/Solution%20Challenge/Community%20Needs/backend/routers/predict.py)
+- Replace placeholder with real Gemini-powered analysis
+- Fetch last 30 days of needs from Firestore grouped by category
+- Ask Gemini to forecast next 7-day need counts with reasoning
+- Add `GET /api/predict/forecast` and `GET /api/predict/trends`
+
+---
+
+#### 5. 🤝 AI Volunteer-to-Task Matching Engine
+
+#### [MODIFY] [matching.py](file:///d:/Solution%20Challenge/Community%20Needs/backend/routers/matching.py)
+- Implement real Gemini-based matching
+- `GET /api/matching/match/{volunteer_id}` → fetches volunteer profile + all open needs from Firestore, asks Gemini to rank them
+- Returns ranked matches with score + reason
+
+---
+
+#### 6. 🏆 Gamification + Impact Leaderboard
+
+#### [NEW] [routers/gamification.py](file:///d:/Solution%20Challenge/Community%20Needs/backend/routers/gamification.py)
+- `POST /api/gamification/complete-task` → awards XP + checks badge thresholds
+- `GET /api/gamification/leaderboard` → top 20 volunteers by XP from Firestore
+- Badge system: `Helper` (10 XP), `Hero` (100 XP), `Legend` (250 XP), `Champion` (500 XP)
+
+#### [MODIFY] [firestore_service.py](file:///d:/Solution%20Challenge/Community%20Needs/backend/services/firestore_service.py)
+- Add `award_xp(volunteer_id, points)` method
+- Add `get_leaderboard(limit)` method
+- Add `get_volunteer_badges(volunteer_id)` method
+
+#### [NEW] [frontend/app/volunteers/leaderboard/page.tsx](file:///d:/Solution%20Challenge/Community%20Needs/frontend/app/volunteers/leaderboard/page.tsx)
+- Animated leaderboard with rank medals, XP bars, badge icons
+
+---
+
+#### 7. 🆘 Disaster / SOS Mode
+
+#### [NEW] [routers/sos.py](file:///d:/Solution%20Challenge/Community%20Needs/backend/routers/sos.py)
+- `POST /api/sos/activate` → creates high-urgency (score=100) need, broadcasts to all available volunteers in the area
+- `GET /api/sos/active` → returns all active SOS events
+- `POST /api/sos/deactivate/{sos_id}` → marks SOS as resolved
+
+#### [NEW] [frontend/app/sos/page.tsx](file:///d:/Solution%20Challenge/Community%20Needs/frontend/app/sos/page.tsx)
+- One-tap SOS activation UI with disaster type selector and map pin
+- Live SOS status panel
+
+---
+
+#### 8. 📊 Donor Impact Reports
+
+#### [NEW] [routers/reports.py](file:///d:/Solution%20Challenge/Community%20Needs/backend/routers/reports.py)
+- `GET /api/reports/impact` → aggregates Firestore data: tasks completed, people helped, volunteer hours, top categories
+- `GET /api/reports/generate` → uses Gemini to write a human-readable narrative impact report as text
+- `GET /api/reports/donor-summary` → shareable JSON suitable for PDF generation
+
+#### [NEW] [frontend/app/impact/report/page.tsx](file:///d:/Solution%20Challenge/Community%20Needs/frontend/app/impact/report/page.tsx)
+- Beautiful shareable impact report page with charts and AI-written summary
+
+---
+
+#### 9. 🌐 NGO Partner API
+
+#### [NEW] [routers/ngo.py](file:///d:/Solution%20Challenge/Community%20Needs/backend/routers/ngo.py)
+- `POST /api/ngo/ingest` → accepts external NGO data (needs or volunteers) in a normalized format, runs it through urgency scoring pipeline
+- `GET /api/ngo/partners` → lists registered NGO partners
+- `POST /api/ngo/register` → registers a new NGO partner with API key
+
+---
+
+#### 10. Dashboard + Frontend Enhancement
+
+#### [MODIFY] [dashboard/page.tsx](file:///d:/Solution%20Challenge/Community%20Needs/frontend/app/dashboard/page.tsx)
+- Add Predictive Intelligence panel (next 7-day forecasts)
+- Add live SOS alert banner
+- Wire real needs data from Firestore (currently gets empty array)
+- Add Urgency Score distribution chart
+
+#### [NEW] [frontend/app/volunteers/page.tsx](file:///d:/Solution%20Challenge/Community%20Needs/frontend/app/volunteers/page.tsx)
+- Volunteer registration form
+- Skills multi-select
+- Real-time matching results
+
+---
+
+## Verification Plan
+
+### Automated
+- `GET http://localhost:8000/docs` — verify all new routes appear in Swagger
+- Upload a test image to `/intake` → verify Gemini extracts real data
+- `POST /api/sos/activate` → verify Firestore record created with urgency=100
+- `GET /api/gamification/leaderboard` → verify sorted volunteer list
+
+### Manual UI Verification
+- Dashboard shows real needs from Firestore
+- Leaderboard page animates and shows badges
+- SOS mode activates from one button click
+- Donor impact report page renders AI-written narrative
+
+---
+
+## Implementation Order
+
+```
+Phase 1 (Foundation):
+  1. Fix gemini.py model name
+  2. Wire needs.py → Firestore  
+  3. Wire volunteers.py → Firestore
+
+Phase 2 (Differentiators):
+  4. Real urgency scoring
+  5. Predictive intelligence (predict.py)
+  6. Real AI matching (matching.py)
+  7. Gamification router + Firestore methods
+  8. SOS mode router + frontend page
+  9. Donor impact reports router + frontend page
+  10. NGO Partner API router
+  11. Dashboard enhancement
+```

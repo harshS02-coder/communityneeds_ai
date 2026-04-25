@@ -1,0 +1,74 @@
+# Firestore Collections Structure
+
+## Storage Strategy
+- **Images**: Cloudinary (free tier, no billing required)
+- **Text Data**: Firestore (free tier)
+- **Real-time**: Firestore listeners for live dashboard
+
+## Collections
+
+### needs/
+├── id (auto)
+├── title (string)
+├── description (string)
+├── category (string) - Medical, Food, Shelter, Education, Other
+├── location (string or geopoint)
+├── population_affected (number)
+├── urgency_score (number 1-100)
+├── status (string) - open|assigned|completed
+├── image_url (string) - Cloudinary URL (optional)
+├── cloudinary_public_id (string) - For image management
+├── created_at (timestamp)
+├── updated_at (timestamp)
+└── assigned_to (reference to volunteer)
+
+### volunteers/
+├── id (auto)
+├── uid (string - Firebase Auth)
+├── name (string)
+├── email (string)
+├── phone (string)
+├── skills (array of strings)
+├── location (string or geopoint)
+├── availability (string) - flexible|weekends|evenings|fulltime
+├── xp_points (number)
+├── badges (array of strings)
+├── profile_image_url (string) - Cloudinary URL (optional)
+├── rating (number 1-5)
+├── created_at (timestamp)
+└── updated_at (timestamp)
+
+### matches/
+├── id (auto)
+├── volunteer_id (reference to volunteers)
+├── need_id (reference to needs)
+├── match_score (number 0-1)
+├── status (string) - pending|accepted|declined|completed
+├── created_at (timestamp)
+└── completed_at (timestamp)
+
+### impact_logs/
+├── id (auto)
+├── volunteer_id (reference to volunteers)
+├── need_id (reference to needs)
+├── hours_spent (number)
+├── people_affected (number)
+├── impact_description (string)
+├── image_urls (array) - Cloudinary URLs
+├── status (string) - pending|verified|completed
+└── created_at (timestamp)
+
+## Firestore Indexes
+Recommended indexes for performance:
+
+1. Collection: needs
+   Fields: urgency_score (Desc), created_at (Desc)
+
+2. Collection: volunteers
+   Fields: location (Asc), availability (Asc)
+
+3. Collection: matches
+   Fields: status (Asc), created_at (Desc)
+
+4. Collection: impact_logs
+   Fields: volunteer_id (Asc), created_at (Desc)
